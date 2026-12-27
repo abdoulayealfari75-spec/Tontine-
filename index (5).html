@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ma tontine</title>
+<style>
+:root{--bg:#f3f5fb;--c:#fff;--t:#172052;--m:#5b6288;--l:#d9ddee;--p:#27348b;--on:#fff;--ok:#12805c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#11163a;--c:#1b2250;--t:#eef0ff;--m:#a8aed6;--l:#343c75;--p:#a9b5ff;--on:#11163a;--ok:#55d3a5;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:16px/1.45 system-ui,sans-serif}main{max-width:560px;margin:auto;padding:16px}
+input,select,button{font:inherit;color:inherit;background:var(--c);border:1px solid var(--l);border-radius:10px;padding:10px;width:100%}
+button{cursor:pointer;font-weight:600}.p{background:var(--p);color:var(--on)}form{display:grid;gap:8px;margin:8px 0}
+.r{border-bottom:1px solid var(--l);padding:12px 0}small{color:var(--m);display:block}.ok{color:var(--ok);font-weight:700}h2{margin:24px 0 4px;font-size:19px}
+</style></head><body><main id="app">Chargement…</main>
+<script>
+const URL_='https://ahgqnktbapgullirtmyl.supabase.co/rest/v1/rpc/',K='sb_publishable_p_KRbqIIjVR3yKFkJq7w4g_t84_kEjG';
+let code=sessionStorage.getItem('code')||'',D=null,T=null,msg='';
+const app=document.getElementById('app');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fcfa=n=>Number(n).toLocaleString('fr-FR')+' FCFA';
+async function rpc(f,b){const r=await fetch(URL_+f,{method:'POST',headers:{apikey:K,'Content-Type':'application/json'},body:JSON.stringify(b)});const x=await r.text();if(!r.ok){const e=JSON.parse(x||'{}');throw Error(e.code==='23505'?'Ce paiement est déjà enregistré.':e.code==='23503'?'Ce membre a des paiements.':e.message||'Erreur')}return x?JSON.parse(x):null}
+function echeance(c,i){const d=new Date(c.debut+'T12:00:00');if(c.freq==='mois'){const j=d.getDate();d.setDate(1);d.setMonth(d.getMonth()+i);d.setDate(Math.min(j,new Date(d.getFullYear(),d.getMonth()+1,0).getDate()))}else d.setDate(d.getDate()+i*(c.freq==='sem'?7:14));return d.toLocaleDateString('fr-FR')}
+const inp=(n,l,x='')=>`<input name="${n}" placeholder="${l}" aria-label="${l}" ${x}>`;
+const b=(a,l,id,cl='')=>`<button type="button" data-a="${a}" data-id="${id}" class="${cl}">${l}</button>`;
+async function load(){try{D=await rpc('t_get',{c:code});if(!D.role){if(code)msg='Code incorrect.';code='';sessionStorage.removeItem('code')}}catch(e){msg='Connexion impossible : '+e.message}render()}
+function render(){const note=`<p role="status">${esc(msg)}</p>`;msg='';
+if(!D){app.innerHTML=note+b('reload','Réessayer',0,'p');return}
+if(D.vide){app.innerHTML=`<h1>Créer la tontine</h1>${note}<form id="init">${inp('nom','Nom de la tontine','required')}${inp('montant','Cotisation (FCFA)','type="number" min="1" required')}<select name="freq" aria-label="Fréquence"><option value="mois">Chaque mois</option><option value="quinz">Toutes les 2 semaines</option><option value="sem">Chaque semaine</option></select><label>Première échéance${inp('debut','Date','type="date" required')}</label>${inp('cm','Code des membres (6 caractères min.)','minlength="6" required')}${inp('ca','Code administrateur (8 caractères min.)','type="password" minlength="8" required')}<button class="p">Créer</button></form>`;return}
+if(!D.role){app.innerHTML=`<h1>Ma tontine</h1>${note}<form id="login">${inp('code','Code d’accès','type="password" required')}<button class="p">Se connecter</button></form>`;return}
+const {config:c,membres:M,paiements:P}=D,adm=D.role==='admin',n=M.length;
+if(T===null){T=0;while(T<n-1&&M.every(m=>P.some(p=>p.membre===m.id&&p.tour===T&&p.ok)))T++}
+const L=P.filter(p=>p.tour===T),done=L.filter(p=>p.ok),who=id=>M.find(m=>m.id===id);
+const coord=p=>{const m=who(p.membre);return `<b>${esc(m.prenom)} ${esc(m.nom)}</b><small>${esc(p.tel)} · ${esc(p.mode)}<br>${new Date(p.date).toLocaleString('fr-FR',{dateStyle:'medium',timeStyle:'short'})}</small>`};
+let link='';try{const u=new URL(c.wave);if(u.protocol==='https:'&&u.hostname==='pay.wave.com'){if(u.pathname.startsWith('/m/'))u.searchParams.set('amount',c.montant);link=u.href}}catch(e){}
+const libres=M.filter(m=>!L.some(p=>p.membre===m.id));
+const choix=`<select name="membre" aria-label="Membre" required><option value="">Choisir le membre</option>${libres.map(m=>`<option value="${m.id}">${esc(m.prenom)} ${esc(m.nom)}</option>`).join('')}</select>`;
+app.innerHTML=`<h1>${esc(c.nom)}</h1><small>${fcfa(c.montant)} par membre · ${adm?'Administrateur':'Membre'}</small>${note}
+${b('reload','Actualiser',0)}${b('out','Se déconnecter',0)}
+${n?`<form><select id="tour" aria-label="Tour">${M.map((m,i)=>`<option value="${i}" ${i===T?'selected':''}>Tour ${i+1} : ${esc(m.prenom)} reçoit, ${echeance(c,i)}</option>`).join('')}</select></form><b>${done.length}/${n} payés, ${fcfa(done.length*c.montant)} sur ${fcfa(n*c.montant)}</b>
+<h2>Payer par Wave</h2>${link&&libres.length?`<p><a href="${esc(link)}" target="_blank" rel="noopener">1. Payer ${fcfa(c.montant)} avec Wave</a></p>${c.tel?`<small>Numéro de réception : ${esc(c.tel)}</small>`:''}<form id="declarer">2. Après le paiement, déclarez-le${choix}${inp('tel','Numéro Wave utilisé','type="tel" required')}<button class="p">J’ai payé</button></form>`:'<small>'+(link?'Tous les membres ont payé ou déclaré.':'Lien Wave non configuré.')+'</small>'}
+<h2>Paiements confirmés</h2>${done.map(p=>`<div class="r"><span class="ok">✓ Payé</span><br>${coord(p)}${adm?b('annuler','Annuler',p.id):''}</div>`).join('')||'<small>Aucun pour ce tour.</small>'}
+<h2>À vérifier</h2>${L.filter(p=>!p.ok).map(p=>`<div class="r">${coord(p)}${adm?b('valider','Confirmer (reçu sur Wave)',p.id,'p')+b('annuler','Rejeter',p.id):''}</div>`).join('')||'<small>Rien à vérifier.</small>'}
+<h2>Non payés</h2>${libres.map(m=>`<div class="r">${esc(m.prenom)} ${esc(m.nom)}<small>${esc(m.tel)}</small></div>`).join('')||'<small>Personne.</small>'}
+${adm&&libres.length?`<h2>Paiement hors application</h2><form id="manuel">${choix}<button class="p">Enregistrer comme payé</button></form>`:''}`:'<p>Aucun membre pour le moment.</p>'}
+${n?`<h2>Ordre de passage</h2>${M.map((m,i)=>`<div class="r">${i+1}. ${esc(m.prenom)} ${esc(m.nom)}<small>${echeance(c,i)}</small></div>`).join('')}${adm&&n>1&&!P.length?b('tirage','Tirer au sort',0,'p'):''}`:''}
+${adm?`<h2>Ajouter un membre</h2>${P.length?'<small>Liste verrouillée : des paiements existent.</small>':`<form id="membre">${inp('prenom','Prénom','required')}${inp('nom','Nom','required')}${inp('tel','Téléphone','type="tel" required')}<button class="p">Ajouter (dans l’ordre de passage)</button></form>${M.map(m=>`<div class="r">${esc(m.prenom)} ${esc(m.nom)}${b('retirer','Retirer',m.id)}</div>`).join('')}`}
+<h2>Réglages Wave</h2><form id="wave">${inp('wave','Lien https://pay.wave.com/…',`type="url" value="${esc(c.wave)}"`)}${inp('tel','Numéro de réception',`value="${esc(c.tel)}"`)}<button class="p">Enregistrer</button></form>`:''}`}
+async function act(a,d){try{await rpc('t_do',{c:code,a,d})}catch(e){msg=e.message}await load()}
+app.addEventListener('change',e=>{if(e.target.id==='tour'){T=+e.target.value;render()}});
+app.addEventListener('submit',async e=>{e.preventDefault();const f=e.target,d=Object.fromEntries(new FormData(f)),btn=f.querySelector('button');if(btn)btn.disabled=true;
+if(f.id==='login'){code=d.code;sessionStorage.setItem('code',code);T=null;await load()}
+else if(f.id==='init'){try{await rpc('t_init',{d});code=d.ca;sessionStorage.setItem('code',code)}catch(x){msg=x.message}await load()}
+else if(f.id)await act(f.id,{...d,tour:T})});
+app.addEventListener('click',e=>{const x=e.target.closest('[data-a]');if(!x)return;const {a,id}=x.dataset;
+if(a==='reload')load();else if(a==='out'){code='';T=null;sessionStorage.removeItem('code');load()}
+else if(a==='tirage'){if(x.textContent!=='Confirmer le tirage'){x.textContent='Confirmer le tirage';return}x.disabled=true;rpc('t_tirage',{c:code}).then(()=>{msg='Tirage effectué.';T=null}).catch(e=>msg=e.message).then(load)}
+else{if(a!=='valider'&&x.textContent!=='Confirmer la suppression'){x.textContent='Confirmer la suppression';return}act(a,{id})}});
+load();
+</script></body></html>
